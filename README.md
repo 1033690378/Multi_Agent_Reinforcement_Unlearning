@@ -54,7 +54,7 @@ Multi-Agent-Reinforcement-Unlearning/
 │   ├── plotting.py                # 训练过程与消融结果绘图（中英文切换）
 │   └── csv_export.py              # 结果数据导出为通用 CSV
 ├── run_experiment.py              # 【入口】主实验
-├── run_ablation.py                # 【入口】六组消融实验
+├── run_ablation.py                # 【入口】三方法 × 六变体消融（支持多数据集分目录）
 ├── replot_results.py              # 【入口】离线重画 / 补 CSV
 ├── generate_maps.py               # 【入口】单独生成随机地图
 ├── map_data/                      # 数据集目录
@@ -188,13 +188,17 @@ python run_experiment.py --topology star --figure-language zh
 ### 2. 运行消融实验
 
 ```bash
+# 默认 --dataset all：顺序跑完 grid_world 与 aircraft_landing 两个数据集，自动分目录
 python run_ablation.py
 
-# 消融图同样默认英文 Times New Roman，可切换数据集或语言
+# 只跑单个数据集
+python run_ablation.py --dataset grid_world
+
+# 消融图同样默认英文 Times New Roman，可切换语言
 python run_ablation.py --dataset aircraft_landing --figure-language en
 ```
 
-依次运行完整系统（Full_System）与分别移除知识蒸馏、梯度上升、经验共享、参数同步、缓冲区优化的五个变体，最后输出指标汇总表与对比图。
+在 complete、partial、gradual **每一种源遗忘方法下**，各运行完整系统（Full_System）与分别移除知识蒸馏、梯度上升、经验共享、参数同步、缓冲区优化的五个变体，即每个数据集 3×6=18 次训练，最后输出指标汇总表、每方法对比图与总览图。
 
 ### 3. 在 Python 中调用
 
@@ -330,7 +334,7 @@ results/grid_world-star-1234-2/
 | `forgetting_completeness.csv` | CSV | 每次遗忘的完整度（逐智能体），地图为 1-based |
 | `recovery_metrics.csv` | CSV | 每次恢复评估的平均成功率与逐智能体平均奖励 |
 | `final_summary.csv` | CSV | 终值汇总：总体/遗忘/保留成功率、平均奖励、知识保持率、资源峰值 |
-| `ablation_summary.csv` | CSV | 仅消融出现：六个变体的成功率、完整度与资源峰值汇总 |
+| `ablation_summary.csv` | CSV | 仅消融出现：18 个「方法×变体」的成功率、完整度与资源峰值汇总（含 strategy、variant 两列） |
 
 **绘图语言与字体。** 所有图表默认以**英文**输出、使用 **Times New Roman** 衬线字体（`--figure-language en`，默认值），与英文期刊论文风格一致；在未安装 Times New Roman 的 Linux 服务器上会自动回退到 Liberation Serif、DejaVu Serif 等衬线字体，因此不会出现缺字形、方块或乱码警告。需要中文图时加 `--figure-language zh`，自动使用微软雅黑（缺失时回退黑体、Noto Sans CJK、文泉驿）。图面文字在 `maru/plotting.py` 的中英字典中统一维护，切换语言无需改动训练代码。历史结果可在不重训的情况下，依据 `agent_stats_N.pkl`、`team_stats_N.pkl` 用新语言重新出图。
 
@@ -351,7 +355,26 @@ python replot_results.py --target "results/grid_world-1231-1/fully_connected" --
 
 ### 5. 消融实验目录
 
-运行 `python run_ablation.py` 的结果保存在 `results/ablation_results_N/`，每个变体一个子目录，外加 `ablation_summary.pkl` 与对比图。根目录的 `ablation_results/` 为历史产物。
+消融结果按数据集分目录，命名为 `results/ablation_results_N_<数据集>/`，两个数据集各自独立、互不覆盖。其下先按三种源遗忘方法分目录，方法目录内再按 6 个变体分目录：
+
+```
+results/ablation_results_N_grid_world/
+├── ablation_summary.pkl            # 18 个「方法×变体」总结果
+├── ablation_summary.csv            # 18 行汇总（strategy、variant、成功率、完整度、资源）
+├── ablation_success_comparison.png # 18 条目总览对比图
+├── complete/
+│   ├── ablation_success_comparison.png  # 该方法 6 变体对比图
+│   ├── Full_System/  (模型、pkl、过程图、CSV、final_evaluation.json)
+│   ├── W/O_Distillation/
+│   ├── W/O_Gradient_Unlearning/
+│   ├── W/O_Experience_Sharing/
+│   ├── W/O_Parameter_Sync/
+│   └── W/O_Buffer_Optimization/
+├── partial/  (同样 6 个变体)
+└── gradual/  (同样 6 个变体)
+```
+
+`--dataset all` 时还会生成并列的 `results/ablation_results_N_aircraft_landing/`。根目录的 `ablation_results/` 为历史产物，当前代码不再写入。
 
 ---
 
