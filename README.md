@@ -65,7 +65,6 @@ Multi-Agent-Reinforcement-Unlearning/
 ├── results/                       # 【当前输出】按实验命名的独立文件夹，见第七节
 ├── images/                        # 历史实验结果图片
 ├── requirements.txt               # 依赖清单
-├── clean_mem.sh / clean_mem.log   # 服务器 root 清理系统内存缓存的辅助脚本与日志
 └── README.md                      # 本说明文档
 ```
 

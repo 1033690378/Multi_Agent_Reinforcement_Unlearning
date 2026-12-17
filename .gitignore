@@ -6,22 +6,23 @@
 # 先忽略仓库根目录下的所有文件与文件夹（前导 / 表示只作用于根层级）
 /*
 
-# ---------- 保留：根目录下的全部 Python 代码 ----------
-!*.py
-multi_agent_unlearning.py
-multi_agent_unlearning_ablation.py
-multi_agent_unlearning_N.py
-multi_agent_unlearning_N_ablation.py
-multi_agent_unlearning_N_ablation_en.py
-multi_agent_unlearning_optimize.py
-make_figure_multi_agent_unlearning_N.py
+# ---------- 保留：正式入口脚本（4 个） ----------
+# 根目录其余 multi_agent_unlearning*.py、make_figure_*.py 为历史参考代码，
+# 不在此取反，因此被上方 /* 忽略，不会纳入版本控制
+!run_experiment.py
+!run_ablation.py
+!replot_results.py
+!generate_maps.py
 
-
-# ---------- 保留：指定的三个文件夹（含其内部全部内容） ----------
+# ---------- 保留：指定的三个文件夹 ----------
 !map_data/
 !maru/
 !results/
-results/*/
+
+# results 目录本身保留，但忽略其中所有实验产物，仅保留 README.md 作为目录说明
+# （git 不跟踪空目录，该 README 用于在克隆后仍保留 results 文件夹）
+results/*
+!results/README.md
 
 # ---------- 保留：指定的根目录文档与说明文件 ----------
 !.gitignore
