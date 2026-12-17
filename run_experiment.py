@@ -6,24 +6,26 @@
 训练结束后在独立评估环境上做综合性能评估并绘制过程图。
 
 支持：
+  · 单数据集 / --dataset all（一次顺序跑完三个数据集，自动分目录）；
   · 单拓扑 / all（一次跑完四种拓扑）；
-  · 单种子 / 多种子（--seeds，自动跨 seed 计算均值±标准差并画误差棒图）；
+  · 单种子 / 多种子（--seeds，每个种子一个独立顶层目录，跨种子统计交给出图脚本）；
   · 终值评估、配置快照、遗忘地图与知识保持率全部落盘。
 
 用法示例（在项目根目录下执行）：
-    # 单个拓扑、单种子
+    # 单个拓扑、单种子（默认 seed42）
     python run_experiment.py --dataset grid_world --topology star --forget-agent 1
-    # 一次跑完四种拓扑
-    python run_experiment.py --topology all --forget-agent 1
-    # 多种子（单拓扑）
-    python run_experiment.py --topology star --seeds 42 43 44
-    # 多种子 + 全部拓扑
-    python run_experiment.py --topology all --seeds 42 43 44 --forget-agent 1
+    # 一次跑完四种拓扑（默认 seed42，目录 grid_world-1234-1）
+    python run_experiment.py --topology all --forget-agent 0
+    # 【推荐】三数据集 × 全拓扑 × 补跑 43/44，只需按遗忘位置跑两次：
+    python run_experiment.py --dataset all --topology all --seeds 43 44 --forget-agent 0
+    python run_experiment.py --dataset all --topology all --seeds 43 44 --forget-agent 1
 
 目录命名：
-    单拓扑：results/数据集-拓扑-批次标签-编号，如 grid_world-star-1234-2
-    all  ：results/数据集-批次标签-编号（总目录），其下按 4 种拓扑分子目录
-    多种子时，每个拓扑目录下再按 seed_xxx 分子目录，并生成 aggregate_summary。
+    默认种子（42）：
+      单拓扑 results/数据集-拓扑-批次标签-编号，如 grid_world-star-1234-2
+      all    results/数据集-批次标签-编号，如 grid_world-1234-1，其下按 4 拓扑分子目录
+    其他种子 x：在上述目录名后追加 -seedx，
+      如 all 模式 grid_world-1234-1-seed43，内部结构与默认目录完全一致。
     编号为遗忘智能体的对外编号（代码索引 0-3 对应编号 1-4）。
 """
 import os
@@ -52,6 +54,9 @@ from maru.config import FORGET_STRATEGIES  # noqa: E402
 # all 模式下需要依次运行的四种拓扑
 ALL_TOPOLOGIES = ["fully_connected", "ring", "star", "grid"]
 
+# --dataset all 时需要依次运行的三个数据集（自动分目录、互不覆盖）
+ALL_DATASETS = ["grid_world", "aircraft_landing", "multi_agent_N"]
+
 # 跨 seed / 跨拓扑汇总的统一标量指标键
 METRIC_KEYS = [
     "overall_success_rate", "forget_success_rate",
@@ -70,8 +75,9 @@ def parse_args():
     """解析命令行参数。"""
     parser = argparse.ArgumentParser(description="MARU 主实验")
     parser.add_argument("--dataset", default="grid_world",
-                        choices=["grid_world", "aircraft_landing", "multi_agent_N"],
-                        help="数据集名称")
+                        choices=["grid_world", "aircraft_landing",
+                                 "multi_agent_N", "all"],
+                        help="数据集名称；all=顺序跑完三个数据集并自动分目录")
     parser.add_argument("--topology", default="fully_connected",
                         choices=["fully_connected", "ring", "star", "grid", "all"],
                         help="通信拓扑类型；all 表示一次跑完四种拓扑")
@@ -210,72 +216,27 @@ def run_one(config: MARUConfig, topology: str, seed: int,
     return flat, details
 
 
-def build_aggregate(records: list, out_dir: str, label: str):
-    """
-    对同一拓扑的多个 seed 记录计算均值±标准差，
-    保存 aggregate_summary.json，并绘制单拓扑误差棒图。
-    返回 (聚合字典, 均值扁平记录)。
-    """
-    aggregate = {}
-    mean_flat = {}
-    for key in METRIC_KEYS:
-        mean, std = mean_std([r[key] for r in records])
-        aggregate[key] = {"mean": mean, "std": std}
-        mean_flat[key] = mean
-
-    save_json({"seeds": records, "metrics": aggregate},
-              os.path.join(out_dir, "aggregate_summary.json"))
-
-    # 单拓扑图：每个指标一个柱子，误差棒为跨 seed 标准差
-    plot_metrics = {}
-    for key in PLOT_METRIC_KEYS:
-        plot_metrics[key] = {
-            "means": [aggregate[key]["mean"]],
-            "stds": [aggregate[key]["std"]]}
-    plot_multi_seed_summary(
-        plot_metrics, [label], out_dir,
-        file_name=f"aggregate_{label}.png",
-        title_key="title_multi_seed")
-
-    return aggregate, mean_flat
-
-
 def pick_shared_maps(config: MARUConfig) -> list:
     """随机选取一组遗忘地图（数量在 forget_min/max 之间），供 all 模式共享。"""
     n_forget = random.randint(config.forget_min, config.forget_max)
     return sorted(random.sample(range(1, 20), n_forget))
 
 
-def _run_strategy(config, topology, seeds, strat_dir, is_all, strategy):
+def _run_strategy(config, topology, seed, strat_dir, is_all, strategy):
     """
-    在指定拓扑、指定源遗忘策略下，处理单/多种子并落盘到 strat_dir。
-    返回供汇总使用的字典（含均值与标准差）。
+    在指定拓扑、指定源遗忘策略下，运行单个种子并落盘到 strat_dir。
+    多种子不再在方法目录内部分层，而是由 main 为每个种子分配独立顶层目录，
+    因此这里每次只处理一个种子。
+    返回供汇总使用的字典（单种子跨种子标准差为 0）。
     """
     os.makedirs(strat_dir, exist_ok=True)
     # 指定源智能体本次使用的遗忘方法
     config.source_forget_strategy = strategy
-    use_fixed = is_all  # all 拓扑模式四拓扑共享遗忘地图；单拓扑保持随机
+    # all 拓扑模式四拓扑共享一组遗忘地图；单拓扑保持随机
+    if is_all:
+        config.fixed_forget_map_ids = pick_shared_maps(config)
 
-    if len(seeds) == 1:
-        # all 单种子：先随机一组共享地图
-        if is_all:
-            config.fixed_forget_map_ids = pick_shared_maps(config)
-        flat, _ = run_one(config, topology, seeds[0], strat_dir, use_fixed)
-        stds = {key: 0.0 for key in METRIC_KEYS}
-    else:
-        # 多种子
-        records = []
-        for seed in seeds:
-            if is_all:
-                # 每个 seed 独立随机一组共享地图（该 seed 内四拓扑共享）
-                config.fixed_forget_map_ids = pick_shared_maps(config)
-            seed_dir = os.path.join(strat_dir, f"seed_{seed}")
-            flat, _ = run_one(config, topology, seed, seed_dir, use_fixed)
-            records.append(flat)
-
-        aggregate, mean_flat = build_aggregate(records, strat_dir, topology)
-        flat = mean_flat
-        stds = {key: aggregate[key]["std"] for key in METRIC_KEYS}
+    flat, _ = run_one(config, topology, seed, strat_dir, is_all)
 
     # 显式释放本单元的环境、智能体、缓冲区等大对象，并清空 CUDA 缓存，
     # 防止同进程连跑时内存只增不减导致 OOM（退出码 137）
@@ -283,12 +244,13 @@ def _run_strategy(config, topology, seeds, strat_dir, is_all, strategy):
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    return {"flat": flat, "stds": stds}
+    # 单种子无跨种子离散，std 统一记 0；拓扑内/跨拓扑汇总仍可复用同一结构
+    return {"flat": flat, "stds": {key: 0.0 for key in METRIC_KEYS}}
 
 
-def run_unit(config, topology, seeds, unit_dir, is_all, strategies):
+def run_unit(config, topology, seed, unit_dir, is_all, strategies):
     """
-    运行一个拓扑单元：
+    运行一个拓扑单元（单个种子）：
       · 单策略：结果直接写 unit_dir（兼容旧目录结构）；
       · 多策略（all）：在 unit_dir 下按策略分子目录，并做策略级汇总。
     返回供跨拓扑汇总使用的字典（默认取 complete 策略代表该拓扑）。
@@ -296,7 +258,7 @@ def run_unit(config, topology, seeds, unit_dir, is_all, strategies):
     os.makedirs(unit_dir, exist_ok=True)
 
     if len(strategies) == 1:
-        return _run_strategy(config, topology, seeds, unit_dir,
+        return _run_strategy(config, topology, seed, unit_dir,
                              is_all, strategies[0])
 
     # 三种方法各跑一次，分别落到策略子目录
@@ -305,7 +267,7 @@ def run_unit(config, topology, seeds, unit_dir, is_all, strategies):
         print(f"\n{'=' * 60}\n源遗忘方法：{strategy}\n{'=' * 60}")
         strat_dir = os.path.join(unit_dir, strategy)
         strategy_outputs[strategy] = _run_strategy(
-            config, topology, seeds, strat_dir, is_all, strategy)
+            config, topology, seed, strat_dir, is_all, strategy)
 
     # 拓扑内三种方法对比汇总
     summarize_strategies(strategy_outputs, unit_dir)
@@ -370,42 +332,50 @@ def main():
     args = parse_args()
     print(f"开始时间: {datetime.datetime.now()}")
 
+    # 种子列表：未给 --seeds 时使用单个 --seed
     seeds = args.seeds if args.seeds else [args.seed]
-
-    # 构建主实验配置
-    config = MARUConfig(
-        dataset=args.dataset,
-        topology_type=args.topology if args.topology != "all"
-        else "fully_connected",
-        forget_mode=args.forget_mode,
-        n_agents=args.n_agents,
-        buffer_capacity=args.buffer,
-        agent_to_forget_ids=[args.forget_agent],
-        device=args.device,
-        figure_language=args.figure_language,
-    )
-    # 配置绘图字体与文本语言（英文 Times New Roman / 中文微软雅黑）
-    configure_figures(args.figure_language)
-
+    # 数据集列表：--dataset all 时顺序跑完三个，否则只跑指定的一个
+    datasets = ALL_DATASETS if args.dataset == "all" else [args.dataset]
     # 源遗忘方法列表：all 表示三种方法各跑一次，否则只跑指定方法
     strategies = (FORGET_STRATEGIES if args.forget_strategy == "all"
                   else [args.forget_strategy])
+    configure_figures(args.figure_language)
 
-    if args.topology == "all":
-        base_dir = config.all_experiment_dir()
-        os.makedirs(base_dir, exist_ok=True)
-        unit_outputs = {}
-        for topology in ALL_TOPOLOGIES:
-            unit_outputs[topology] = run_unit(
-                config, topology, seeds,
-                os.path.join(base_dir, topology), is_all=True,
-                strategies=strategies)
-        # 顶层跨拓扑汇总
-        summarize_topologies(unit_outputs, base_dir)
-    else:
-        unit_dir = config.experiment_dir()
-        run_unit(config, args.topology, seeds, unit_dir, is_all=False,
-                 strategies=strategies)
+    # 数据集外层循环：每个数据集独立配置、独立目录，跑完一个再换下一个。
+    for dataset in datasets:
+        print(f"\n{'#' * 60}\n数据集：{dataset}\n{'#' * 60}")
+        # 种子内层循环：默认种子(42)用标准目录名，其他种子追加 -seedxxx。
+        for seed in seeds:
+            # 每个种子独立构建配置，避免 source_forget_strategy 等状态相互污染
+            config = MARUConfig(
+                dataset=dataset,
+                topology_type=args.topology if args.topology != "all"
+                else "fully_connected",
+                forget_mode=args.forget_mode,
+                n_agents=args.n_agents,
+                buffer_capacity=args.buffer,
+                agent_to_forget_ids=[args.forget_agent],
+                device=args.device,
+                figure_language=args.figure_language,
+            )
+            set_seed(seed)
+
+            if args.topology == "all":
+                # 总目录名按当前种子区分（默认种子不带后缀）
+                base_dir = config.all_experiment_dir(seed)
+                os.makedirs(base_dir, exist_ok=True)
+                unit_outputs = {}
+                for topology in ALL_TOPOLOGIES:
+                    unit_outputs[topology] = run_unit(
+                        config, topology, seed,
+                        os.path.join(base_dir, topology), is_all=True,
+                        strategies=strategies)
+                # 该种子目录内的四拓扑汇总（单种子跨拓扑 std 为 0）
+                summarize_topologies(unit_outputs, base_dir)
+            else:
+                unit_dir = config.experiment_dir(seed)
+                run_unit(config, args.topology, seed, unit_dir, is_all=False,
+                         strategies=strategies)
 
     print(f"\n结束时间: {datetime.datetime.now()}")
 

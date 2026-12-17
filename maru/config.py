@@ -61,6 +61,8 @@ class MARUConfig:
     total_maps: int = 20                # 地图总数（动态生成时生效，加载模式以实际数量为准）
     map_strategy: str = "mixed"         # 程序化地图生成策略
     load_existing_maps: bool = True     # True=加载本地地图 JSON；False=动态生成新地图
+    # 默认随机种子：使用该种子的实验目录不带 -seed 后缀，沿用最简洁的标准目录名
+    default_seed: int = 42
 
     # ---------------- 训练参数 ----------------
     max_episodes_per_map: int = 100     # 每张地图的最大训练回合数
@@ -175,31 +177,40 @@ class MARUConfig:
         first = self.agent_to_forget_ids[0] if self.agent_to_forget_ids else 0
         return first + 1
 
-    def experiment_dir_name(self) -> str:
+    def experiment_dir_name(self, seed: Optional[int] = None) -> str:
         """
         生成单次实验目录名：数据集-拓扑-批次标签-遗忘智能体编号。
         例如 grid_world-fully_connected-1234-1。
+        当 seed 不是默认种子（default_seed，默认 42）时，再追加 -seedxxx，
+        例如 grid_world-fully_connected-1234-1-seed43。
         """
-        return (f"{self.dataset}-{self.topology_type}-"
+        name = (f"{self.dataset}-{self.topology_type}-"
                 f"{self.paths.batch_label}-{self.forget_agent_position}")
+        if seed is not None and seed != self.default_seed:
+            name += f"-seed{seed}"
+        return name
 
-    def experiment_dir(self) -> str:
+    def experiment_dir(self, seed: Optional[int] = None) -> str:
         """生成位于 results 下的单次实验完整目录路径。"""
         return os.path.join(self.paths.result_root,
-                            self.experiment_dir_name())
+                            self.experiment_dir_name(seed))
 
-    def all_experiment_dir_name(self) -> str:
+    def all_experiment_dir_name(self, seed: Optional[int] = None) -> str:
         """
         all 模式（一次跑全部拓扑）的总目录名：数据集-批次标签-遗忘智能体编号。
         不含拓扑段，例如 grid_world-1234-1；各拓扑在其下再分子目录。
+        当 seed 不是默认种子时，再追加 -seedxxx，例如 grid_world-1234-1-seed43。
         """
-        return (f"{self.dataset}-{self.paths.batch_label}-"
+        name = (f"{self.dataset}-{self.paths.batch_label}-"
                 f"{self.forget_agent_position}")
+        if seed is not None and seed != self.default_seed:
+            name += f"-seed{seed}"
+        return name
 
-    def all_experiment_dir(self) -> str:
+    def all_experiment_dir(self, seed: Optional[int] = None) -> str:
         """all 模式总目录的完整路径。"""
         return os.path.join(self.paths.result_root,
-                            self.all_experiment_dir_name())
+                            self.all_experiment_dir_name(seed))
 
     def to_dict(self) -> dict:
         """转为普通字典，便于序列化保存。"""
@@ -209,6 +220,17 @@ class MARUConfig:
 # ----------------------------------------------------------------------
 # 消融实验矩阵
 # ----------------------------------------------------------------------
+def safe_dir_name(name: str) -> str:
+    """把变体名中不能作为单个目录名的字符替换为安全字符。
+
+    变体显示名形如 "W/O_Distillation"，其中的 "/" 在 os.path.join 时会被
+    当成路径分隔符，错误地拆成 W/ 与 O_Distillation 两层目录。这里统一把
+    斜杠（含 Windows 反斜杠）替换为连字符 "-"，得到 "W-O_Distillation"，
+    既保证目录安全，又尽量贴近原写法、可读性好。
+    """
+    return str(name).replace("/", "-").replace("\\", "-")
+
+
 def build_ablation_matrix() -> dict:
     """
     构建论文中的六组消融实验配置：

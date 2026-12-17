@@ -6,13 +6,15 @@
 # 先忽略仓库根目录下的所有文件与文件夹（前导 / 表示只作用于根层级）
 /*
 
-# ---------- 保留：正式入口脚本（4 个） ----------
+# ---------- 保留：正式入口脚本与工具 ----------
 # 根目录其余 multi_agent_unlearning*.py、make_figure_*.py 为历史参考代码，
 # 不在此取反，因此被上方 /* 忽略，不会纳入版本控制
 !run_experiment.py
 !run_ablation.py
 !replot_results.py
 !generate_maps.py
+!make_report_figures.py
+!analyze_results.py
 
 # ---------- 保留：指定的三个文件夹 ----------
 !map_data/

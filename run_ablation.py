@@ -29,7 +29,7 @@ sys.path.insert(0, PROJECT_ROOT)
 
 import numpy as np  # noqa: E402
 
-from maru import (build_ablation_matrix, MARUTrainer, set_seed,  # noqa: E402
+from maru import (build_ablation_matrix, safe_dir_name, MARUTrainer, set_seed,  # noqa: E402
                   configure_figures, MultiAgentEnvironment,
                   evaluate_agents, evaluate_forgetting_completeness,
                   plot_ablation_summary, export_all_csv, save_pickle)
@@ -80,7 +80,9 @@ def run_one_dataset(dataset, args):
             print(f"\n{'=' * 60}")
             print(f"数据集 {dataset} | 方法 {strategy} | 变体 {exp_name}")
             print('=' * 60)
-            exp_dir = os.path.join(strategy_dir, exp_name)
+            # 目录名净化：变体显示名 W/O_Distillation 含斜杠，直接拼接会被
+            # 当成路径分隔符，这里转为 W-O_Distillation 再作为单个目录
+            exp_dir = os.path.join(strategy_dir, safe_dir_name(exp_name))
 
             # 训练—遗忘—恢复
             trainer = MARUTrainer(cfg, use_fixed_forget=True,

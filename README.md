@@ -57,12 +57,15 @@ Multi-Agent-Reinforcement-Unlearning/
 ├── run_ablation.py                # 【入口】三方法 × 六变体消融（支持多数据集分目录）
 ├── replot_results.py              # 【入口】离线重画 / 补 CSV
 ├── generate_maps.py               # 【入口】单独生成随机地图
+├── make_report_figures.py         # 【入口】多风格综合展示图（中彩/英彩/黑白）
+├── analyze_results.py             # 【工具】汇总 results 生成总表 CSV
 ├── map_data/                      # 数据集目录
 │   ├── grid_world/                # 网格世界（只读，禁止修改）
 │   ├── aircraft_landing/          # 飞行器着陆（只读，禁止修改）
 │   └── multi_agent_N/             # 随机生成的多智能体地图（可重新生成）
 ├── models/                        # 历史目录（早期单文件版本的 1231-* 产物，当前代码不再写入）
 ├── results/                       # 【当前输出】按实验命名的独立文件夹，见第七节
+├── report_figures/                # 综合展示图输出目录（按风格/数据集分目录）
 ├── images/                        # 历史实验结果图片
 ├── requirements.txt               # 依赖清单
 └── README.md                      # 本说明文档
@@ -146,7 +149,12 @@ python run_experiment.py --topology all --forget-agent 1
 # 多种子：单拓扑跑 3 个随机种子，自动汇总均值±标准差
 python run_experiment.py --topology star --seeds 42 43 44
 
-# 多种子 + 全部拓扑：4 拓扑 × 3 种子，并生成跨拓扑误差棒对比图
+# 【推荐】三数据集 × 全拓扑 × 补跑 43/44：按遗忘位置只跑两次即可
+# 一次顺序跑完三个数据集，各自自动分目录、互不覆盖
+python run_experiment.py --dataset all --topology all --seeds 43 44 --forget-agent 0
+python run_experiment.py --dataset all --topology all --seeds 43 44 --forget-agent 1
+
+# 多种子 + 全部拓扑（单数据集）：4 拓扑 × 3 种子，并生成跨拓扑误差棒对比图
 python run_experiment.py --topology all --seeds 42 43 44 --forget-agent 1
 
 # 默认 --forget-strategy all：源智能体用 complete/partial/gradual 三种方法各跑一次
@@ -161,7 +169,7 @@ python run_experiment.py --topology star --figure-language zh
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `--dataset` | grid_world | 数据集名称：`grid_world` / `aircraft_landing` / `multi_agent_N` |
+| `--dataset` | grid_world | 数据集名称：`grid_world` / `aircraft_landing` / `multi_agent_N`；取 `all` 时顺序跑完三个数据集并自动分目录 |
 | `--topology` | fully_connected | 通信拓扑类型；取 `all` 时一次跑完四种拓扑 |
 | `--forget-mode` | cascading | 遗忘模式 |
 | `--n-agents` | 4 | 智能体数量 |
@@ -254,32 +262,35 @@ results/数据集-拓扑-批次标签-遗忘智能体编号
 >
 > 因此即使默认只跑一个遗忘位置，也保留 `1234-1` 这样的后缀；需要考察不同位置时，再显式改变 `--forget-agent` 分多次运行。
 
-**all 模式（`--topology all`）**：总目录不含拓扑段，命名为 `results/数据集-批次标签-遗忘智能体编号`，其下再按四种拓扑各建一个同名子目录。单种子时产物直接放在拓扑子目录；多种子时每个拓扑子目录下再按 `seed_xxx` 分目录，并生成跨种子汇总：
+**all 模式（`--topology all`）**：总目录不含拓扑段，命名为 `results/数据集-批次标签-遗忘智能体编号`，其下再按四种拓扑各建一个同名子目录。**默认种子（42）使用不带后缀的标准目录名；其他种子各自一个独立顶层目录，在标准目录名后追加 `-seedxxx`，内部结构与默认目录完全一致：**
 
 ```
-results/grid_world-1234-1/
-├── cross_topology_summary.json     # 四拓扑各指标的均值/标准差汇总
-├── cross_topology_comparison.png   # 四拓扑带误差棒对比图
-├── fully_connected/
-│   ├── aggregate_summary.json      # 多种子：跨 seed 均值±标准差（单种子时无）
-│   ├── aggregate_fully_connected.png
-│   ├── seed_42/                    # 多种子：该种子完整产物
-│   │   ├── agent_*_final_N.pth、*.pkl、5 张过程图
-│   │   ├── final_evaluation.json   # 终值评估、遗忘地图、扁平指标
-│   │   └── config_snapshot.json    # 本次完整超参快照
-│   └── seed_43/
-├── ring/
-├── star/
-└── grid/
+results/
+├── grid_world-1234-1/                  # 默认种子 42
+│   ├── cross_topology_summary.json     # 四拓扑各指标汇总（单种子 std 为 0）
+│   ├── cross_topology_comparison.png
+│   ├── fully_connected/
+│   │   ├── complete/  (模型、pkl、过程图、CSV、final_evaluation.json)
+│   │   ├── partial/
+│   │   └── gradual/
+│   ├── ring/
+│   ├── star/
+│   └── grid/
+├── grid_world-1234-1-seed43/           # 种子 43，内部结构同默认目录
+│   ├── fully_connected/
+│   ├── ring/
+│   ├── star/
+│   └── grid/
+└── grid_world-1234-1-seed44/           # 种子 44
 ```
 
-> 单种子 all（不带 `--seeds`）时，没有 `seed_xxx/` 与 `aggregate_*`，模型、pkl、过程图、`final_evaluation.json`、`config_snapshot.json` 直接放在各拓扑子目录下。
+> 这样默认的 seed42 结果（`grid_world-1234-1`）无需改动，补跑其他种子也不会与它混杂或覆盖。跨种子的均值±标准差不在训练流程内生成，由 `make_report_figures.py` 自动扫描这些目录后聚合出图。
 
-| 命令关键参数 | 生成总目录 |
+| 命令关键参数 | 生成目录 |
 | --- | --- |
-| `--topology all --forget-agent 0` | `results/grid_world-1234-1`（下含 4 个拓扑子目录） |
-| `--topology all --forget-agent 1` | `results/grid_world-1234-2`（下含 4 个拓扑子目录） |
-| `--topology all --seeds 42 43 44 --forget-agent 1` | `results/grid_world-1234-2`（拓扑下再分 3 个种子目录） |
+| `--topology all --forget-agent 0` | `results/grid_world-1234-1`（默认 seed42，下含 4 拓扑） |
+| `--topology all --seeds 43 44 --forget-agent 0` | `grid_world-1234-1-seed43`、`grid_world-1234-1-seed44` |
+| `--topology all --seeds 42 43 44 --forget-agent 1` | `grid_world-1234-2`（seed42）、`-seed43`、`-seed44` |
 
 **源遗忘策略维度（`--forget-strategy`，默认 all）**：默认情况下，源智能体分别用 complete、partial、gradual 三种方法各做一次完整遗忘（含梯度上升），其他智能体仍按拓扑轻度波及。因此在每个拓扑目录（单拓扑模式即实验目录本身）下，再按方法分三个子目录，每个子目录是一套完整产物，并在该拓扑目录生成 `strategy_summary.json` 与 `strategy_comparison.png`：
 
@@ -295,17 +306,16 @@ results/grid_world-1234-1/fully_connected/
 └── gradual/
 ```
 
-指定单种方法（如 `--forget-strategy complete`）时不增加这一层，产物直接放拓扑目录。多种子与策略维度可叠加：方法子目录下再分 `seed_xxx/`。
+指定单种方法（如 `--forget-strategy complete`）时不增加方法这一层，产物直接放拓扑目录。多种子与策略维度可叠加：方法目录在不同种子的顶层目录下各自存在。
 
-**单拓扑多种子（如 `--topology star --seeds 42 43 44`）**：目录名仍为 `数据集-拓扑-批次标签-编号`，其下按 `seed_xxx` 分目录，每个种子一套完整产物，并在该拓扑目录生成 `aggregate_summary.json` 与 `aggregate_*.png`：
+**单拓扑多种子（如 `--topology star --seeds 42 43 44`）**：同样按种子拆成独立顶层目录，默认种子用标准名，其他种子在目录名后追加 `-seedxxx`，每个目录内部结构一致：
 
 ```
-results/grid_world-star-1234-2/
-├── aggregate_summary.json
-├── aggregate_star.png
-├── seed_42/ (final_evaluation.json、config_snapshot.json、模型、pkl、过程图)
-├── seed_43/
-└── seed_44/
+results/
+├── grid_world-star-1234-2/              # seed42（默认）
+│   └── (final_evaluation.json、config_snapshot.json、模型、pkl、过程图)
+├── grid_world-star-1234-2-seed43/       # seed43
+└── grid_world-star-1234-2-seed44/       # seed44
 ```
 
 ### 3. 单个实验目录内的文件
@@ -325,7 +335,6 @@ results/grid_world-star-1234-2/
 | `success_rate_N.png` | 绘图 | 任务成功率变化 |
 | `forgetting_completeness_N.png` | 绘图 | 遗忘完整度对比 |
 | `steps_plot_N.png` | 绘图 | 每回合步数变化 |
-| `aggregate_summary.json` / `aggregate_*.png` | 入口 | 仅多种子出现：跨种子均值±标准差与误差棒图 |
 | `cross_topology_summary.json` / `cross_topology_comparison.png` | 入口 | 仅 all 模式顶层出现：四拓扑汇总与对比图 |
 | `strategy_summary.json` / `strategy_comparison.png` | 入口 | 仅默认三策略模式出现：complete/partial/gradual 三方法汇总与对比 |
 | `generated_maps/` | 地图生成 | 仅动态生成时出现，见下 |
@@ -349,13 +358,40 @@ python replot_results.py --with-csv
 python replot_results.py --target "results/grid_world-1231-1/fully_connected" --with-csv
 ```
 
-### 4. 动态生成地图
+### 4. 综合展示图（多风格一键出图）
+
+`make_report_figures.py` 直接读取 `results/` 下所有 `final_evaluation.json`，无需重训，按数据集生成一组图表，覆盖分组柱状图、热力图、箱线图、雷达图、权衡散点图、折线图、资源对比图等 10–11 种类型。通过 `--style` 切换三种成图风格：
+
+| 风格 | 语言/字体 | 配色 | 用途 |
+| --- | --- | --- | --- |
+| `zh_color` | 中文、雅黑 | 全彩色 | 自己看 |
+| `en_color` | 英文、Times New Roman | 全彩色 | 论文插图（默认） |
+| `en_bw` | 英文、Times New Roman | 灰度 + 填充纹理/线型/标记 | 黑白印刷论文 |
+
+```bash
+# 英文彩色版（默认，论文用）
+python make_report_figures.py --style en_color
+# 中文彩色版（自己看）
+python make_report_figures.py --style zh_color
+# 英文黑白版（灰度 + 纹理，黑白打印可区分）
+python make_report_figures.py --style en_bw
+# 一次生成三种风格
+python make_report_figures.py --style all
+# 只处理指定数据集
+python make_report_figures.py --dataset grid_world --style en_bw
+```
+
+输出统一放在 `report_figures/<风格>/<数据集>/`，文件以序号开头（如 `01_overall_success.png`、`05_completeness_heatmap.png`、`07_performance_radar.png`）。黑白版柱状图用不同灰度加 `///`、`xxx` 等纹理，折线/雷达用不同线型和标记，保证去色后仍可区分。
+
+**多种子自动识别。** 脚本递归扫描所有 `final_evaluation.json`，同时兼容单种子与多种子目录：默认种子目录（如 `grid_world-1234-1`）与带 `-seedxxx` 后缀的目录（如 `grid_world-1234-1-seed43`）都会被识别为同一数据集，把同一「拓扑×方法」下的多个种子自动取均值后再绘图（单种子则直接使用），无需手动合并；消融目录（`ablation_*`）会被自动跳过。
+
+### 5. 动态生成地图
 
 仅当关闭地图加载（`load_existing_maps=False`）或地图文件缺失时，新地图才写入实验目录下的 `generated_maps/`，不覆盖 `map_data` 原始数据。默认加载本地地图时不会触发。
 
-### 5. 消融实验目录
+### 6. 消融实验目录
 
-消融结果按数据集分目录，命名为 `results/ablation_results_N_<数据集>/`，两个数据集各自独立、互不覆盖。其下先按三种源遗忘方法分目录，方法目录内再按 6 个变体分目录：
+消融结果按数据集分目录，命名为 `results/ablation_results_N_<数据集>/`，两个数据集各自独立、互不覆盖。其下先按三种源遗忘方法分目录，方法目录内再按 6 个变体分目录（**变体目录名用连字符 `W-O_`，不是斜杠 `W/O_`**，原因见下）：
 
 ```
 results/ablation_results_N_grid_world/
@@ -365,16 +401,18 @@ results/ablation_results_N_grid_world/
 ├── complete/
 │   ├── ablation_success_comparison.png  # 该方法 6 变体对比图
 │   ├── Full_System/  (模型、pkl、过程图、CSV、final_evaluation.json)
-│   ├── W/O_Distillation/
-│   ├── W/O_Gradient_Unlearning/
-│   ├── W/O_Experience_Sharing/
-│   ├── W/O_Parameter_Sync/
-│   └── W/O_Buffer_Optimization/
+│   ├── W-O_Distillation/
+│   ├── W-O_Gradient_Unlearning/
+│   ├── W-O_Experience_Sharing/
+│   ├── W-O_Parameter_Sync/
+│   └── W-O_Buffer_Optimization/
 ├── partial/  (同样 6 个变体)
 └── gradual/  (同样 6 个变体)
 ```
 
-`--dataset all` 时还会生成并列的 `results/ablation_results_N_aircraft_landing/`。根目录的 `ablation_results/` 为历史产物，当前代码不再写入。
+> **目录名与显示名的区别。** 变体在论文、打印日志和汇总 CSV 中仍写作 `W/O_Distillation`（without，标准写法）；但 `/` 是文件系统路径分隔符，若直接拿它当目录名，会被错误拆成 `W/O_Distillation/` 两层目录。代码通过 `safe_dir_name()` 在拼目录时把 `/` 替换为 `-`，因此实际文件夹是 `W-O_Distillation/`，而 `ablation_summary.csv` 里的 `variant` 列、图中横坐标仍显示 `W/O_Distillation`，两者不冲突。
+
+`--dataset all` 时还会生成并列的 `results/ablation_results_N_aircraft_landing/`。根目录的 `ablation_results/` 为历史产物，当前代码不再写入。**服务器上此前已生成的错误 `W/` 嵌套目录需要删除后重跑才会得到上面的平铺结构。**
 
 ---
 

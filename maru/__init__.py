@@ -19,7 +19,8 @@ MARU —— 多智能体强化遗忘（Multi-Agent Reinforcement Unlearning）
 """
 
 # 配置
-from .config import MARUConfig, PathConfig, build_ablation_matrix
+from .config import (MARUConfig, PathConfig, build_ablation_matrix,
+                     safe_dir_name)
 # 工具
 from .utils import (set_seed, get_device, ensure_dirs,
                     ResourceMonitor, setup_chinese_font,
@@ -51,7 +52,7 @@ from .csv_export import (export_all_csv, export_curves_csv,
 
 __all__ = [
     # 配置
-    "MARUConfig", "PathConfig", "build_ablation_matrix",
+    "MARUConfig", "PathConfig", "build_ablation_matrix", "safe_dir_name",
     # 工具
     "set_seed", "get_device", "ensure_dirs", "ResourceMonitor",
     "setup_chinese_font", "save_json", "load_json",
