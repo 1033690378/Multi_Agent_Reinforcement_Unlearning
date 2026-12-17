@@ -8,6 +8,14 @@
 
 # ---------- 保留：根目录下的全部 Python 代码 ----------
 !*.py
+multi_agent_unlearning.py
+multi_agent_unlearning_ablation.py
+multi_agent_unlearning_N.py
+multi_agent_unlearning_N_ablation.py
+multi_agent_unlearning_N_ablation_en.py
+multi_agent_unlearning_optimize.py
+make_figure_multi_agent_unlearning_N.py
+
 
 # ---------- 保留：指定的三个文件夹（含其内部全部内容） ----------
 !map_data/
