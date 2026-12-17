@@ -39,7 +39,7 @@ import numpy as np
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PROJECT_ROOT)
 
-import torch  # noqa: E402
+import torch
 
 from maru import (MARUConfig, MARUTrainer, set_seed,  # noqa: E402
                   configure_figures, MultiAgentEnvironment,
